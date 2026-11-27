@@ -1,55 +1,71 @@
 rules_version = '2';
-// Project Tracking — Firestore security rules
-// Admin: everything. User: read + add/edit income/expenses of assigned projects. Observer: read assigned projects only.
+// Proje Takip — Firestore security rules (multi-company)
+// Every company (org) is fully separate: nobody can read or write another company's data.
+// Inside a company: Admin = everything. User = assigned projects, can add income/expenses. Observer = assigned projects, read only.
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
     function myDoc() { return /databases/$(database)/documents/users/$(request.auth.uid); }
     function me() { return get(myDoc()).data; }
     function hasProfile() { return signedIn() && exists(myDoc()); }
-    function isActive() { return hasProfile() && me().active == true; }
-    function isAdmin() { return isActive() && me().role == 'admin'; }
-    function canSee(pid) { return isAdmin() || (isActive() && pid in me().projects); }
-    function canEdit(pid) { return isAdmin() || (isActive() && me().role == 'user' && pid in me().projects); }
-    function setupDoc() { return /databases/$(database)/documents/meta/setup; }
+    function inOrg(orgId) { return hasProfile() && me().get('orgId', null) == orgId && me().active == true; }
+    function isAdminOf(orgId) { return inOrg(orgId) && me().role == 'admin'; }
+    function canSee(orgId, pid) { return isAdminOf(orgId) || (inOrg(orgId) && pid in me().projects); }
+    function canEdit(orgId, pid) { return isAdminOf(orgId) || (inOrg(orgId) && me().role == 'user' && pid in me().projects); }
+    function orgPath(orgId) { return /databases/$(database)/documents/orgs/$(orgId); }
+    function roleOk() { return request.resource.data.role in ['admin', 'user', 'observer']; }
 
-    // first-run marker: lets the very first person create the admin account, only once
-    match /meta/setup {
-      allow read: if true;
-      allow create: if signedIn() && !exists(setupDoc())
-        && getAfter(myDoc()).data.role == 'admin';
-      allow update, delete: if false;
+    // A person signing up creates their own company and becomes its admin in one step.
+    function selfOnboarding(uid) {
+      return signedIn() && request.auth.uid == uid
+        && request.resource.data.role == 'admin'
+        && request.resource.data.active == true
+        && !exists(orgPath(request.resource.data.orgId))
+        && getAfter(orgPath(request.resource.data.orgId)).data.ownerUid == uid;
     }
 
     match /users/{uid} {
-      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
-      allow create: if isAdmin()
-        || (signedIn() && request.auth.uid == uid && request.resource.data.role == 'admin'
-            && !exists(setupDoc()) && existsAfter(setupDoc()));
-      allow update: if isAdmin()
+      allow read: if signedIn() && (request.auth.uid == uid || isAdminOf(resource.data.orgId));
+      allow create: if selfOnboarding(uid)
+        || (isAdminOf(request.resource.data.orgId) && roleOk());
+      allow update: if
+        // admin manages people of their own company; cannot move them to another company
+        (isAdminOf(resource.data.orgId) && request.resource.data.orgId == resource.data.orgId && roleOk())
+        // someone without a company yet can create one
+        || (resource.data.get('orgId', null) == null && selfOnboarding(uid))
+        // anyone can change their own display name / language
         || (signedIn() && request.auth.uid == uid
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'lang']));
-      allow delete: if isAdmin();
+      allow delete: if isAdminOf(resource.data.orgId);
     }
 
-    match /projects/{pid} {
-      allow read: if canSee(pid);
-      allow write: if isAdmin();
-    }
+    match /orgs/{orgId} {
+      allow read: if inOrg(orgId);
+      allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid
+        && getAfter(myDoc()).data.orgId == orgId;
+      allow update: if isAdminOf(orgId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']);
+      allow delete: if false;
 
-    match /transactions/{tid} {
-      allow read: if canSee(resource.data.projectId);
-      allow create: if canEdit(request.resource.data.projectId)
-        && request.resource.data.kind in ['income', 'expense']
-        && request.resource.data.amount is number;
-      allow update: if canEdit(resource.data.projectId)
-        && request.resource.data.projectId == resource.data.projectId;
-      allow delete: if canEdit(resource.data.projectId);
-    }
+      match /projects/{pid} {
+        allow read: if canSee(orgId, pid);
+        allow write: if isAdminOf(orgId);
+      }
 
-    // checks, taxes, bank loans, borrowed money — admin only
-    match /payments/{id} {
-      allow read, write: if isAdmin();
+      match /transactions/{tid} {
+        allow read: if canSee(orgId, resource.data.projectId);
+        allow create: if canEdit(orgId, request.resource.data.projectId)
+          && request.resource.data.kind in ['income', 'expense']
+          && request.resource.data.amount is number;
+        allow update: if canEdit(orgId, resource.data.projectId)
+          && request.resource.data.projectId == resource.data.projectId;
+        allow delete: if canEdit(orgId, resource.data.projectId);
+      }
+
+      // checks, taxes, bank loans, borrowed money — company admins only
+      match /payments/{id} {
+        allow read, write: if isAdminOf(orgId);
+      }
     }
   }
 }

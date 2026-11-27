@@ -3,6 +3,10 @@
 Track project income and expenses (construction projects with address, Pafta, Ada, Parsel) and your own payments: checks, taxes, bank loans and borrowed money.
 Online with Firebase · Android APK · iPhone web app · English / Türkçe · PIN lock · Admin / User / Observer.
 
+**Multi-company:** anyone can sign up from the login screen ("Create account"), enter a company name and get a completely separate space. Each company's projects, payments and users are invisible to every other company (enforced by `firestore.rules`).
+
+Inside a company:
+
 | Role | Sees | Can do |
 |---|---|---|
 | **Admin** | Everything | Projects, income/expenses, payments, users |
@@ -33,7 +37,7 @@ Only the admin can see the Payments section (checks, taxes, loans, borrowed mone
    - *Build Android APK* → the APK appears under **Releases** (`ProjeTakip.apk`).
 
 ### 3. First start
-1. Open the web address. Because no admin exists yet, the app shows **First setup** → create your admin account.
+1. Open the web address → **Create account** → enter company name, your name, e-mail and password. You become the admin of that company.
 2. Set your PIN.
 3. Create projects, then add users in **Users** and tick which projects each one can see.
 
@@ -49,7 +53,7 @@ Download `ProjeTakip.apk` from **Releases** and install (allow "install unknown 
 1. **Firebase**: yeni proje → Authentication'da *E-posta/Şifre*'yi aç → Firestore oluştur → *Kurallar* sekmesine `firestore.rules` içeriğini yapıştır, *Yayınla* → Proje ayarları → Web uygulaması ekle → `firebaseConfig` değerlerini `www/firebase-config.js` dosyasına yapıştır.
 2. **GitHub**: yeni *public* depo → tüm dosyaları yükle (`.github` klasörü dahil) → Settings → Pages → Source: **GitHub Actions** → Settings → Actions → Workflow permissions: **Read and write**.
 3. **Actions** sekmesinde iki iş çalışır: web adresi `https://<kullanıcı-adın>.github.io/proje-takip/`, APK ise **Releases** altında.
-4. İlk açılışta **İlk kurulum** ekranında yönetici hesabını oluştur, PIN belirle.
+4. Giriş ekranında **Hesap oluştur** → şirket adı, ad, e-posta, şifre. Her şirketin verisi tamamen ayrıdır; o şirketin yöneticisi siz olursunuz. PIN belirleyin.
 5. iPhone: Safari → Paylaş → Ana Ekrana Ekle. Android: Releases'tan APK'yı indirip kur.
 
 ## Notes
