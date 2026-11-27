@@ -1,10 +1,9 @@
-// ⚠️ Paste your own Firebase settings here (Firebase console → Project settings → Your apps → Web app → Config).
-// Bu bölüme kendi Firebase ayarlarınızı yapıştırın.
+// Firebase settings for the proje-takip project (web config is public by design; security comes from firestore.rules).
 export const firebaseConfig = {
-  apiKey: "PASTE_API_KEY",
-  authDomain: "PASTE_PROJECT_ID.firebaseapp.com",
-  projectId: "PASTE_PROJECT_ID",
-  storageBucket: "PASTE_PROJECT_ID.appspot.com",
-  messagingSenderId: "PASTE_SENDER_ID",
-  appId: "PASTE_APP_ID",
+  apiKey: "AIzaSyAryc7yq032uMe7c_ZVSlNEvbyhEmhXCgI",
+  authDomain: "proje-takip-a57eb.firebaseapp.com",
+  projectId: "proje-takip-a57eb",
+  storageBucket: "proje-takip-a57eb.firebasestorage.app",
+  messagingSenderId: "349367892611",
+  appId: "1:349367892611:web:28ee7757e63cdfea4339b6",
 };
