@@ -1,0 +1,8 @@
+{
+  "appId": "com.bozyel.projetakip",
+  "appName": "Proje Takip",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  }
+}

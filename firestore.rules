@@ -1,0 +1,55 @@
+rules_version = '2';
+// Project Tracking — Firestore security rules
+// Admin: everything. User: read + add/edit income/expenses of assigned projects. Observer: read assigned projects only.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function myDoc() { return /databases/$(database)/documents/users/$(request.auth.uid); }
+    function me() { return get(myDoc()).data; }
+    function hasProfile() { return signedIn() && exists(myDoc()); }
+    function isActive() { return hasProfile() && me().active == true; }
+    function isAdmin() { return isActive() && me().role == 'admin'; }
+    function canSee(pid) { return isAdmin() || (isActive() && pid in me().projects); }
+    function canEdit(pid) { return isAdmin() || (isActive() && me().role == 'user' && pid in me().projects); }
+    function setupDoc() { return /databases/$(database)/documents/meta/setup; }
+
+    // first-run marker: lets the very first person create the admin account, only once
+    match /meta/setup {
+      allow read: if true;
+      allow create: if signedIn() && !exists(setupDoc())
+        && getAfter(myDoc()).data.role == 'admin';
+      allow update, delete: if false;
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if isAdmin()
+        || (signedIn() && request.auth.uid == uid && request.resource.data.role == 'admin'
+            && !exists(setupDoc()) && existsAfter(setupDoc()));
+      allow update: if isAdmin()
+        || (signedIn() && request.auth.uid == uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'lang']));
+      allow delete: if isAdmin();
+    }
+
+    match /projects/{pid} {
+      allow read: if canSee(pid);
+      allow write: if isAdmin();
+    }
+
+    match /transactions/{tid} {
+      allow read: if canSee(resource.data.projectId);
+      allow create: if canEdit(request.resource.data.projectId)
+        && request.resource.data.kind in ['income', 'expense']
+        && request.resource.data.amount is number;
+      allow update: if canEdit(resource.data.projectId)
+        && request.resource.data.projectId == resource.data.projectId;
+      allow delete: if canEdit(resource.data.projectId);
+    }
+
+    // checks, taxes, bank loans, borrowed money — admin only
+    match /payments/{id} {
+      allow read, write: if isAdmin();
+    }
+  }
+}
