@@ -40,7 +40,8 @@ function addMonths(s, n) {
 function weekendToMonday(s) { const d = parseD(s); const w = d.getDay(); if (w === 6) d.setDate(d.getDate() + 2); if (w === 0) d.setDate(d.getDate() + 1); return toStr(d); }
 function parseAmount(v) {
   let s = String(v || "").replace(/[^\d.,-]/g, "");
-  if (s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
+  if (s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");          // 1.250,50 → 1250.50
+  else if ((s.match(/\./g) || []).length > 1 || /^\d{1,3}\.\d{3}$/.test(s)) s = s.replace(/\./g, ""); // 1.000.000 / 25.000 → thousands
   const n = parseFloat(s); return isNaN(n) ? 0 : Math.round(n * 100) / 100;
 }
 const monthName = (ym) => { const [y, m] = ym.split("-").map(Number); return new Date(y, m - 1, 1).toLocaleDateString(LANG === "tr" ? "tr-TR" : "en-US", { month: "long", year: "numeric" }); };
@@ -61,31 +62,34 @@ if (configured) {
 
 /* ---------------- state ---------------- */
 const S = {
-  user: null, profile: null, projects: new Map(), txs: new Map(), payments: new Map(), users: new Map(),
+  user: null, profile: null, org: null, projects: new Map(), txs: new Map(), payments: new Map(), users: new Map(),
   period: "all", payType: "all", payStatus: "unpaid", q: "", projStatus: "active", txKind: "all", locked: false,
 };
 let unsubs = [], profileUnsub = null, subKey = "";
 const isAdmin = () => S.profile?.role === "admin";
 const myProjectIds = () => (isAdmin() ? [...S.projects.keys()] : (S.profile?.projects || []));
 const canEdit = (pid) => isAdmin() || (S.profile?.role === "user" && (S.profile.projects || []).includes(pid));
+const C = (name) => collection(db, "orgs", S.profile.orgId, name);
+const D = (name, id) => doc(db, "orgs", S.profile.orgId, name, id);
 const txList = () => [...S.txs.values()];
 const payList = () => [...S.payments.values()];
 
 function stopData() { unsubs.forEach((u) => u()); unsubs = []; S.projects.clear(); S.txs.clear(); S.payments.clear(); S.users.clear(); subKey = ""; }
 function startData() {
-  const key = `${S.profile.role}|${(S.profile.projects || []).join(",")}`;
+  const key = `${S.profile.orgId}|${S.profile.role}|${(S.profile.projects || []).join(",")}`;
   if (key === subKey) return;
   stopData(); subKey = key;
   const err = (e) => console.warn("listener error", e);
+  unsubs.push(onSnapshot(doc(db, "orgs", S.profile.orgId), (d) => { S.org = d.exists() ? d.data() : null; schedule(); }, err));
   if (isAdmin()) {
-    unsubs.push(onSnapshot(collection(db, "projects"), (snap) => { S.projects.clear(); snap.forEach((d) => S.projects.set(d.id, { id: d.id, ...d.data() })); schedule(); }, err));
-    unsubs.push(onSnapshot(collection(db, "transactions"), (snap) => { S.txs.clear(); snap.forEach((d) => S.txs.set(d.id, { id: d.id, ...d.data() })); schedule(); }, err));
-    unsubs.push(onSnapshot(collection(db, "payments"), (snap) => { S.payments.clear(); snap.forEach((d) => S.payments.set(d.id, { id: d.id, ...d.data() })); schedule(); }, err));
-    unsubs.push(onSnapshot(collection(db, "users"), (snap) => { S.users.clear(); snap.forEach((d) => S.users.set(d.id, { id: d.id, ...d.data() })); schedule(); }, err));
+    unsubs.push(onSnapshot(C("projects"), (snap) => { S.projects.clear(); snap.forEach((d) => S.projects.set(d.id, { id: d.id, ...d.data() })); schedule(); }, err));
+    unsubs.push(onSnapshot(C("transactions"), (snap) => { S.txs.clear(); snap.forEach((d) => S.txs.set(d.id, { id: d.id, ...d.data() })); schedule(); }, err));
+    unsubs.push(onSnapshot(C("payments"), (snap) => { S.payments.clear(); snap.forEach((d) => S.payments.set(d.id, { id: d.id, ...d.data() })); schedule(); }, err));
+    unsubs.push(onSnapshot(query(collection(db, "users"), where("orgId", "==", S.profile.orgId)), (snap) => { S.users.clear(); snap.forEach((d) => S.users.set(d.id, { id: d.id, ...d.data() })); schedule(); }, err));
   } else {
     for (const pid of S.profile.projects || []) {
-      unsubs.push(onSnapshot(doc(db, "projects", pid), (d) => { if (d.exists()) S.projects.set(d.id, { id: d.id, ...d.data() }); else S.projects.delete(pid); schedule(); }, err));
-      unsubs.push(onSnapshot(query(collection(db, "transactions"), where("projectId", "==", pid)), (snap) => {
+      unsubs.push(onSnapshot(D("projects", pid), (d) => { if (d.exists()) S.projects.set(d.id, { id: d.id, ...d.data() }); else S.projects.delete(pid); schedule(); }, err));
+      unsubs.push(onSnapshot(query(C("transactions"), where("projectId", "==", pid)), (snap) => {
         for (const [id, x] of S.txs) if (x.projectId === pid) S.txs.delete(id);
         snap.forEach((d) => S.txs.set(d.id, { id: d.id, ...d.data() })); schedule();
       }, err));
@@ -101,7 +105,7 @@ function render() {
   const active = document.activeElement; const fid = active && active.id; const sel = fid && active.selectionStart;
   const route = (location.hash.replace(/^#\/?/, "") || "dashboard").split("/");
   renderNav(route[0]);
-  $("#whoami").innerHTML = `${esc(S.profile.name || S.user.email)}<br><b>${t(S.profile.role)}</b>`;
+  $("#whoami").innerHTML = `<b>${esc(S.org?.name || "")}</b><br>${esc(S.profile.name || S.user.email)} · ${t(S.profile.role)}`;
   let html;
   switch (route[0]) {
     case "payments": html = isAdmin() ? viewPayments() : noAccess(); break;
@@ -306,13 +310,13 @@ function paymentForm(p) {
         const batch = writeBatch(db);
         for (let i = 0; i < count; i++) {
           let due = addMonths(f.dueDate.value, i); if (f.weekend.checked) due = weekendToMonday(due);
-          batch.set(doc(collection(db, "payments")), { ...base, dueDate: due, originalDue: due, installmentNo: i + 1, installmentTotal: count, groupId, paid: false, paidDate: null, delayed: false, createdAt: serverTimestamp(), createdBy: S.user.uid });
+          batch.set(doc(C("payments")), { ...base, dueDate: due, originalDue: due, installmentNo: i + 1, installmentTotal: count, groupId, paid: false, paidDate: null, delayed: false, createdAt: serverTimestamp(), createdBy: S.user.uid });
         }
         await batch.commit();
       } else {
         let due = f.dueDate.value; if (f.weekend.checked) due = weekendToMonday(due);
         const paid = f.paid.checked;
-        await updateDoc(doc(db, "payments", p.id), { ...base, dueDate: due, paid, paidDate: paid ? (f.paidDate.value || today()) : null });
+        await updateDoc(D("payments", p.id), { ...base, dueDate: due, paid, paidDate: paid ? (f.paidDate.value || today()) : null });
       }
       closeModal(); toast(t("saved"));
     } catch (er) { $("#ferr").textContent = er.message; }
@@ -331,7 +335,7 @@ function delayForm(p) {
     e.preventDefault();
     let d = f.d.value; if (!d) return; if (f.weekend.checked) d = weekendToMonday(d);
     const hist = [...(p.delayHistory || []), { from: p.dueDate, to: d, on: today(), reason: f.r.value.trim() }];
-    try { await updateDoc(doc(db, "payments", p.id), { dueDate: d, delayed: true, originalDue: p.originalDue || p.dueDate, delayHistory: hist }); closeModal(); toast(t("saved")); }
+    try { await updateDoc(D("payments", p.id), { dueDate: d, delayed: true, originalDue: p.originalDue || p.dueDate, delayHistory: hist }); closeModal(); toast(t("saved")); }
     catch (er) { $("#ferr").textContent = er.message; }
   };
 }
@@ -402,8 +406,8 @@ function projectForm(p) {
     if (!f.name.value.trim()) { $("#ferr").textContent = t("required"); return; }
     const data = { name: f.name.value.trim(), type: f.type.value.trim(), status: f.status.value, address: f.address.value.trim(), pafta: f.pafta.value.trim(), ada: f.ada.value.trim(), parsel: f.parsel.value.trim(), notes: f.notes.value.trim() };
     try {
-      if (isNew) { const r = await addDoc(collection(db, "projects"), { ...data, createdAt: serverTimestamp() }); closeModal(); location.hash = `#/project/${r.id}`; }
-      else { await updateDoc(doc(db, "projects", p.id), data); closeModal(); }
+      if (isNew) { const r = await addDoc(C("projects"), { ...data, createdAt: serverTimestamp() }); closeModal(); location.hash = `#/project/${r.id}`; }
+      else { await updateDoc(D("projects", p.id), data); closeModal(); }
       toast(t("saved"));
     } catch (er) { $("#ferr").textContent = er.message; }
   };
@@ -429,8 +433,8 @@ function txForm(pid, x, kind) {
     if (!amount || !f.date.value) { $("#ferr").textContent = t("required"); return; }
     const data = { kind: f.kind.value, category: f.category.value.trim(), description: f.description.value.trim(), amount, date: f.date.value, notes: f.notes.value.trim() };
     try {
-      if (isNew) await addDoc(collection(db, "transactions"), { ...data, projectId: pid, createdAt: serverTimestamp(), createdBy: S.user.uid, createdByName: S.profile.name || S.user.email });
-      else await updateDoc(doc(db, "transactions", x.id), data);
+      if (isNew) await addDoc(C("transactions"), { ...data, projectId: pid, createdAt: serverTimestamp(), createdBy: S.user.uid, createdByName: S.profile.name || S.user.email });
+      else await updateDoc(D("transactions", x.id), data);
       closeModal(); toast(t("saved"));
     } catch (er) { $("#ferr").textContent = er.message; }
   };
@@ -481,7 +485,7 @@ function userForm(u) {
         try {
           const sAuth = initializeAuth(sec, { persistence: inMemoryPersistence });
           const cred = await createUserWithEmailAndPassword(sAuth, f.email.value.trim(), f.password.value);
-          await setDoc(doc(db, "users", cred.user.uid), { ...data, email: f.email.value.trim().toLowerCase(), createdAt: serverTimestamp() });
+          await setDoc(doc(db, "users", cred.user.uid), { ...data, orgId: S.profile.orgId, email: f.email.value.trim().toLowerCase(), createdAt: serverTimestamp() });
           await signOut(sAuth);
         } finally { await deleteApp(sec); }
         toast(t("userCreated"));
@@ -500,6 +504,8 @@ function viewSettings() {
     <div class="card" style="margin-bottom:12px"><h3>${t("language")}</h3><div class="chips"><button class="chip ${LANG === "tr" ? "on" : ""}" data-act="lang" data-v="tr">Türkçe</button><button class="chip ${LANG === "en" ? "on" : ""}" data-act="lang" data-v="en">English</button></div></div>
     <div class="card" style="margin-bottom:12px"><h3>${t("security")}</h3><div class="muted" style="margin-bottom:10px">${hasPin ? "🔒 " + t("pinOn") : "🔓 " + t("pinOff")}</div>
       <button data-act="changePin">${t("changePin")}</button> ${hasPin ? `<button class="btn-danger" data-act="removePin">${t("removePin")}</button>` : ""}</div>
+    <div class="card" style="margin-bottom:12px"><h3>${t("company")}</h3><div>${esc(S.org?.name || "")}</div>
+      ${isAdmin() ? `<div style="margin-top:10px"><button data-act="renameOrg">${t("rename")}</button></div>` : ""}</div>
     <div class="card" style="margin-bottom:12px"><h3>${t("account")}</h3><div>${esc(S.profile.name || "")}</div><div class="muted">${esc(S.user.email)} · ${t(S.profile.role)}</div>
       <div style="margin-top:10px"><button class="btn-danger" data-act="logout">${t("logout")}</button></div></div>
     <div class="card"><h3>${t("about")}</h3><div class="muted">${t("appName")} · ${t("version")} ${APP_VERSION}</div><div class="muted" style="margin-top:6px">${t("iphoneHint")}</div></div>`;
@@ -528,8 +534,8 @@ const actions = {
   newPay: () => paymentForm(),
   editPay: (el) => paymentForm(S.payments.get(el.dataset.id)),
   delayPay: (el) => delayForm(S.payments.get(el.dataset.id)),
-  pay: async (el) => { await updateDoc(doc(db, "payments", el.dataset.id), { paid: true, paidDate: today() }); toast(t("paid") + " ✓"); },
-  unpay: async (el) => { await updateDoc(doc(db, "payments", el.dataset.id), { paid: false, paidDate: null }); },
+  pay: async (el) => { await updateDoc(D("payments", el.dataset.id), { paid: true, paidDate: today() }); toast(t("paid") + " ✓"); },
+  unpay: async (el) => { await updateDoc(D("payments", el.dataset.id), { paid: false, paidDate: null }); },
   delPay: async (el) => {
     const p = S.payments.get(el.dataset.id);
     const group = payList().filter((x) => x.groupId && x.groupId === p.groupId);
@@ -538,7 +544,7 @@ const actions = {
     else choice = (await confirmDel()) && "one";
     if (!choice) return;
     const ids = choice === "all" ? group.map((x) => x.id) : [p.id];
-    for (let i = 0; i < ids.length; i += 400) { const b = writeBatch(db); ids.slice(i, i + 400).forEach((id) => b.delete(doc(db, "payments", id))); await b.commit(); }
+    for (let i = 0; i < ids.length; i += 400) { const b = writeBatch(db); ids.slice(i, i + 400).forEach((id) => b.delete(D("payments", id))); await b.commit(); }
     toast(t("deleted"));
   },
   newProject: () => projectForm(),
@@ -546,15 +552,15 @@ const actions = {
   delProject: async (el) => {
     if (!(await confirmDel(t("deleteProjectConfirm")))) return;
     const pid = el.dataset.id;
-    const snap = await getDocs(query(collection(db, "transactions"), where("projectId", "==", pid)));
+    const snap = await getDocs(query(C("transactions"), where("projectId", "==", pid)));
     const ids = snap.docs.map((d) => d.id);
-    for (let i = 0; i < ids.length; i += 400) { const b = writeBatch(db); ids.slice(i, i + 400).forEach((id) => b.delete(doc(db, "transactions", id))); await b.commit(); }
-    await deleteDoc(doc(db, "projects", pid));
+    for (let i = 0; i < ids.length; i += 400) { const b = writeBatch(db); ids.slice(i, i + 400).forEach((id) => b.delete(D("transactions", id))); await b.commit(); }
+    await deleteDoc(D("projects", pid));
     location.hash = "#/projects"; toast(t("deleted"));
   },
   newTx: (el) => txForm(el.dataset.id, null, el.dataset.kind),
   editTx: (el) => { const x = S.txs.get(el.dataset.id); txForm(x.projectId, x); },
-  delTx: async (el) => { if (await confirmDel()) { await deleteDoc(doc(db, "transactions", el.dataset.id)); toast(t("deleted")); } },
+  delTx: async (el) => { if (await confirmDel()) { await deleteDoc(D("transactions", el.dataset.id)); toast(t("deleted")); } },
   newUser: () => userForm(),
   editUser: (el) => userForm(S.users.get(el.dataset.id)),
   resetPw: async (el) => { try { await sendPasswordResetEmail(auth, el.dataset.email); toast(t("resetSent")); } catch (e) { toast(e.message); } },
@@ -562,6 +568,12 @@ const actions = {
   changePin: () => showPinSetup(true),
   removePin: async () => { if (await ask(t("removePin") + "?", [{ label: t("no"), value: false }, { label: t("yes"), value: true, cls: "btn-danger" }])) { localStorage.removeItem(pinKey()); toast(t("pinRemoved")); render(); } },
   logout: () => signOut(auth),
+  renameOrg: () => {
+    openModal(t("rename"), `<form id="f"><label>${t("companyName")}</label><input name="n" required value="${esc(S.org?.name || "")}"><div class="err" id="ferr"></div>
+      <div class="form-actions"><button type="button" data-act="closeModal">${t("cancel")}</button><button class="btn-primary">${t("save")}</button></div></form>`);
+    $("#f").onsubmit = async (e) => { e.preventDefault(); const n = e.target.n.value.trim(); if (!n) return;
+      try { await updateDoc(doc(db, "orgs", S.profile.orgId), { name: n }); closeModal(); toast(t("saved")); } catch (er) { $("#ferr").textContent = er.message; } };
+  },
 };
 document.addEventListener("click", async (e) => {
   const el = e.target.closest("[data-act]"); if (!el) return;
@@ -625,50 +637,79 @@ document.addEventListener("visibilitychange", () => { if (document.hidden && S.u
 /* ---------------- auth screens ---------------- */
 function shell(show) { $("#topbar").classList.toggle("hidden", !show); $("#tabbar").classList.toggle("hidden", !show); }
 const langSwitch = () => `<div class="langsw"><button class="chip ${LANG === "tr" ? "on" : ""}" data-lang="tr">Türkçe</button> <button class="chip ${LANG === "en" ? "on" : ""}" data-lang="en">English</button></div>`;
-async function renderSignedOut() {
+const logoHtml = () => `<div class="logo"><img src="icon-192.png" alt=""><h1>${t("appName")}</h1></div>`;
+let pendingCompany = null, creatingCompany = false;
+async function createCompany(company, name) {
+  if (creatingCompany) return; creatingCompany = true;
+  try {
+    const orgRef = doc(collection(db, "orgs"));
+    const b = writeBatch(db);
+    b.set(orgRef, { name: company, ownerUid: S.user.uid, createdAt: serverTimestamp() });
+    b.set(doc(db, "users", S.user.uid), { name, email: (S.user.email || "").toLowerCase(), role: "admin", active: true, projects: [], orgId: orgRef.id, createdAt: serverTimestamp() });
+    await b.commit();
+  } finally { creatingCompany = false; pendingCompany = null; }
+}
+function renderSignedOut(mode = "login") {
   shell(false);
   if (!configured) { $("#view").innerHTML = `<div class="auth card center">${t("configMissing")}</div>`; return; }
-  let setupDone = true;
-  try { setupDone = (await getDoc(doc(db, "meta", "setup"))).exists(); } catch (e) { console.warn(e); }
-  const logo = `<div class="logo"><img src="icon-192.png" alt=""><h1>${t("appName")}</h1></div>`;
-  if (!setupDone) {
-    $("#view").innerHTML = `<div class="auth">${logo}<div class="card"><h3>${t("firstSetup")}</h3><div class="muted" style="font-size:13px">${t("firstSetupInfo")}</div>
-      <form id="af"><label>${t("name")}</label><input name="name" required><label>${t("email")}</label><input name="email" type="email" required autocomplete="username">
+  if (mode === "signup") {
+    $("#view").innerHTML = `<div class="auth">${logoHtml()}<div class="card"><h3>${t("signup")}</h3><div class="muted" style="font-size:13px">${t("signupInfo")}</div>
+      <form id="af"><label>${t("companyName")}</label><input name="company" required><label>${t("name")}</label><input name="name" required>
+      <label>${t("email")}</label><input name="email" type="email" required autocomplete="username">
       <label>${t("password")}</label><input name="password" type="password" minlength="6" required autocomplete="new-password"><div class="err" id="aerr"></div>
-      <button class="btn-primary full" style="margin-top:10px">${t("createAdmin")}</button></form></div>${langSwitch()}</div>`;
+      <button class="btn-primary full" style="margin-top:10px">${t("signup")}</button></form>
+      <div style="text-align:center;margin-top:12px"><a href="#" id="swap">${t("haveAccount")}</a></div></div>${langSwitch()}</div>`;
     $("#af").onsubmit = async (e) => {
       e.preventDefault(); const f = e.target;
-      try {
-        const cred = await createUserWithEmailAndPassword(auth, f.email.value.trim(), f.password.value);
-        const b = writeBatch(db);
-        b.set(doc(db, "users", cred.user.uid), { name: f.name.value.trim(), email: f.email.value.trim().toLowerCase(), role: "admin", active: true, projects: [], createdAt: serverTimestamp() });
-        b.set(doc(db, "meta", "setup"), { adminUid: cred.user.uid, createdAt: serverTimestamp() });
-        await b.commit();
-      } catch (er) { $("#aerr").textContent = er.message; }
+      if (f.password.value.length < 6) { $("#aerr").textContent = t("minPass"); return; }
+      pendingCompany = { company: f.company.value.trim(), name: f.name.value.trim() };
+      try { await createUserWithEmailAndPassword(auth, f.email.value.trim(), f.password.value); }
+      catch (er) { pendingCompany = null; $("#aerr").textContent = er.code === "auth/email-already-in-use" ? t("emailUsed") : er.message; }
     };
+    $("#swap").onclick = (e) => { e.preventDefault(); renderSignedOut("login"); };
   } else {
-    $("#view").innerHTML = `<div class="auth">${logo}<div class="card"><form id="af"><label>${t("email")}</label><input name="email" type="email" required autocomplete="username">
+    $("#view").innerHTML = `<div class="auth">${logoHtml()}<div class="card"><form id="af"><label>${t("email")}</label><input name="email" type="email" required autocomplete="username">
       <label>${t("password")}</label><input name="password" type="password" required autocomplete="current-password"><div class="err" id="aerr"></div>
       <button class="btn-primary full" style="margin-top:10px">${t("login")}</button></form>
-      <div style="text-align:center;margin-top:12px"><a href="#" id="forgot">${t("forgotPassword")}</a></div></div>${langSwitch()}</div>`;
+      <div style="text-align:center;margin-top:12px"><a href="#" id="forgot">${t("forgotPassword")}</a></div>
+      <div style="text-align:center;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)"><a href="#" id="swap"><b>${t("noAccount")}</b></a></div></div>${langSwitch()}</div>`;
     $("#af").onsubmit = async (e) => {
       e.preventDefault(); const f = e.target;
-      try { await signInWithEmailAndPassword(auth, f.email.value.trim(), f.password.value); } catch (er) { $("#aerr").textContent = er.code === "auth/invalid-credential" ? (LANG === "tr" ? "E-posta veya şifre hatalı" : "Wrong e-mail or password") : er.message; }
+      try { await signInWithEmailAndPassword(auth, f.email.value.trim(), f.password.value); } catch (er) { $("#aerr").textContent = er.code === "auth/invalid-credential" ? t("wrongLogin") : er.message; }
     };
     $("#forgot").onclick = async (e) => { e.preventDefault(); const em = $("#af").email.value.trim(); if (!em) { $("#aerr").textContent = t("email") + "?"; return; } try { await sendPasswordResetEmail(auth, em); $("#aerr").textContent = t("resetSent"); } catch (er) { $("#aerr").textContent = er.message; } };
+    $("#swap").onclick = (e) => { e.preventDefault(); renderSignedOut("signup"); };
   }
-  $("#view").querySelectorAll("[data-lang]").forEach((b) => b.onclick = () => { setLang(b.dataset.lang); renderSignedOut(); });
+  $("#view").querySelectorAll("[data-lang]").forEach((b) => b.onclick = () => { setLang(b.dataset.lang); renderSignedOut(mode); });
+}
+// signed in, but no company yet (e.g. sign-up interrupted): let them create one
+function renderCreateCompany() {
+  shell(false);
+  $("#view").innerHTML = `<div class="auth">${logoHtml()}<div class="card"><h3>${t("createCompany")}</h3><div class="muted" style="font-size:13px">${t("signupInfo")}</div>
+    <form id="af"><label>${t("companyName")}</label><input name="company" required><label>${t("name")}</label><input name="name" required value="${esc(S.profile?.name || "")}">
+    <div class="err" id="aerr"></div><button class="btn-primary full" style="margin-top:10px">${t("createCompany")}</button></form>
+    <div style="text-align:center;margin-top:12px"><a href="#" data-act="logout">${t("logout")}</a></div></div></div>`;
+  $("#af").onsubmit = async (e) => {
+    e.preventDefault(); const f = e.target;
+    try { await createCompany(f.company.value.trim(), f.name.value.trim()); } catch (er) { $("#aerr").textContent = er.message; }
+  };
 }
 
 if (!configured) renderSignedOut();
 else onAuthStateChanged(auth, (user) => {
   if (profileUnsub) { profileUnsub(); profileUnsub = null; }
-  stopData(); S.user = user; S.profile = null; closeModal();
+  stopData(); S.user = user; S.profile = null; S.org = null; closeModal();
   if (!user) { hideLock(); renderSignedOut(); return; }
   let first = true;
   profileUnsub = onSnapshot(doc(db, "users", user.uid), (d) => {
     S.profile = d.exists() ? d.data() : null;
-    if (!S.profile || !S.profile.active) {
+    if (!S.profile || !S.profile.orgId) {
+      stopData();
+      if (pendingCompany) { $("#view").innerHTML = `<div class="center muted">…</div>`; createCompany(pendingCompany.company, pendingCompany.name).catch((er) => { renderCreateCompany(); $("#aerr").textContent = er.message; }); }
+      else if (!creatingCompany) renderCreateCompany();
+      return;
+    }
+    if (!S.profile.active) {
       stopData(); shell(false);
       $("#view").innerHTML = `<div class="auth card center"><p>${t("notActive")}</p><button data-act="logout">${t("logout")}</button></div>`;
       return;

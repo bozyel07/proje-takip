@@ -2,6 +2,10 @@
 export const DICT = {
   en: {
     appName: "Project Tracking",
+    signup: "Create account", signupInfo: "Create your company's own space. You will be its admin and can add users and observers later. Nobody else can see your data.",
+    companyName: "Company name", noAccount: "No account yet? Create one", haveAccount: "Already have an account? Sign in",
+    createCompany: "Create your company", company: "Company", rename: "Rename",
+    emailUsed: "This e-mail already has an account. Sign in instead.", wrongLogin: "Wrong e-mail or password",
     dashboard: "Dashboard", payments: "Payments", projects: "Projects", users: "Users", settings: "Settings",
     login: "Sign in", logout: "Sign out", email: "E-mail", password: "Password", name: "Name",
     forgotPassword: "Forgot password?", resetSent: "Password reset e-mail sent.",
@@ -61,6 +65,10 @@ export const DICT = {
   },
   tr: {
     appName: "Proje Takip",
+    signup: "Hesap oluştur", signupInfo: "Şirketinize özel alan oluşturun. Yöneticisi siz olursunuz, sonra kullanıcı ve izleyici ekleyebilirsiniz. Verilerinizi başkası göremez.",
+    companyName: "Şirket adı", noAccount: "Hesabınız yok mu? Oluşturun", haveAccount: "Hesabınız var mı? Giriş yapın",
+    createCompany: "Şirketinizi oluşturun", company: "Şirket", rename: "Adını değiştir",
+    emailUsed: "Bu e-posta ile zaten bir hesap var. Giriş yapın.", wrongLogin: "E-posta veya şifre hatalı",
     dashboard: "Ana Sayfa", payments: "Ödemeler", projects: "Projeler", users: "Kullanıcılar", settings: "Ayarlar",
     login: "Giriş yap", logout: "Çıkış yap", email: "E-posta", password: "Şifre", name: "Ad Soyad",
     forgotPassword: "Şifremi unuttum", resetSent: "Şifre sıfırlama e-postası gönderildi.",
