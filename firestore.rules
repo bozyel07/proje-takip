@@ -62,9 +62,18 @@ service cloud.firestore {
         allow delete: if canEdit(orgId, resource.data.projectId);
       }
 
-      // checks, taxes, bank loans, borrowed money — company admins only
+      // cheques, taxes, bank loans, borrowed money — only company admins can see the list.
+      // A "user" who adds a project expense paid by cheque may create/update/delete that project's cheque.
       match /payments/{id} {
-        allow read, write: if isAdminOf(orgId);
+        allow read: if isAdminOf(orgId);
+        allow create: if isAdminOf(orgId)
+          || (request.resource.data.type == 'check' && request.resource.data.get('projectId', null) is string
+              && canEdit(orgId, request.resource.data.projectId));
+        allow update: if isAdminOf(orgId)
+          || (resource.data.get('projectId', null) is string && canEdit(orgId, resource.data.projectId)
+              && request.resource.data.projectId == resource.data.projectId && request.resource.data.type == 'check');
+        allow delete: if isAdminOf(orgId)
+          || (resource.data.get('projectId', null) is string && canEdit(orgId, resource.data.projectId));
       }
     }
   }
