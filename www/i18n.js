@@ -2,6 +2,9 @@
 export const DICT = {
   en: {
     appName: "Project Tracking",
+    payMethod: "Payment method", cashTransfer: "Cash / bank transfer", linkedToProject: "Project expense",
+    chequeInfo: "This cheque is also added to Payments → Cheques. Mark it paid there when it is cashed.",
+    deleteTxCheque: "Delete this expense and its cheque in Payments?", deleteChequeTx: "This cheque is a project expense. Delete the cheque and the expense?",
     signup: "Create account", signupInfo: "Create your company's own space. You will be its admin and can add users and observers later. Nobody else can see your data.",
     companyName: "Company name", noAccount: "No account yet? Create one", haveAccount: "Already have an account? Sign in",
     createCompany: "Create your company", company: "Company", rename: "Rename",
@@ -35,9 +38,9 @@ export const DICT = {
     projectSummary: "Project summary", myProjects: "My projects",
     // payments
     newPayment: "New payment", paymentType: "Payment type",
-    check: "Check", tax: "Tax", loan: "Bank loan", borrowed: "Borrowed money",
-    checks: "Checks", taxes: "Taxes", loans: "Bank loans", borrowedPl: "Borrowed money",
-    titleField: "Title", party: "Paid to / Bank / Person", checkNo: "Check no.",
+    check: "Cheque", tax: "Tax", loan: "Bank loan", borrowed: "Borrowed money",
+    checks: "Cheques", taxes: "Taxes", loans: "Bank loans", borrowedPl: "Borrowed money",
+    titleField: "Title", party: "Paid to / Bank / Person", checkNo: "Cheque no.",
     dueDate: "Due date", firstDueDate: "First due date", installments: "Number of monthly installments",
     installment: "Installment", weekendMonday: "Move weekend due dates to Monday",
     delay: "Delay", delayTo: "New due date", delayReason: "Reason", delayed: "Delayed", originalDue: "Original date",
@@ -65,6 +68,9 @@ export const DICT = {
   },
   tr: {
     appName: "Proje Takip",
+    payMethod: "Ödeme şekli", cashTransfer: "Nakit / havale", linkedToProject: "Proje gideri",
+    chequeInfo: "Bu çek Ödemeler → Çekler listesine de eklenir. Tahsil edilince orada ödendi yapın.",
+    deleteTxCheque: "Bu gider ve Ödemeler'deki çeki silinsin mi?", deleteChequeTx: "Bu çek bir proje gideri. Çek ve gider silinsin mi?",
     signup: "Hesap oluştur", signupInfo: "Şirketinize özel alan oluşturun. Yöneticisi siz olursunuz, sonra kullanıcı ve izleyici ekleyebilirsiniz. Verilerinizi başkası göremez.",
     companyName: "Şirket adı", noAccount: "Hesabınız yok mu? Oluşturun", haveAccount: "Hesabınız var mı? Giriş yapın",
     createCompany: "Şirketinizi oluşturun", company: "Şirket", rename: "Adını değiştir",

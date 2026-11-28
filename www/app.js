@@ -165,9 +165,14 @@ function txItem(x, showProject = true) {
   const editable = canEdit(x.projectId);
   return `<div class="item"><span class="dot" style="background:${x.kind === "income" ? "var(--green)" : "var(--red)"}"></span>
     <div class="main"><div class="t1">${esc(x.category || t(x.kind))}${x.description ? " — " + esc(x.description) : ""}</div>
-    <div class="t2">${fmtD(x.date)}${showProject && p ? " · " + esc(p.name) : ""}${x.notes ? " · " + esc(x.notes) : ""}</div></div>
+    <div class="t2">${fmtD(x.date)}${showProject && p ? " · " + esc(p.name) : ""}${x.notes ? " · " + esc(x.notes) : ""}</div>${chequeLine(x)}</div>
     <div class="amt ${x.kind === "income" ? "pos" : "neg"}">${x.kind === "income" ? "+" : "−"}${money(x.amount)}</div>
     ${editable ? `<div class="acts row"><button class="btn-sm" data-act="editTx" data-id="${x.id}">${t("edit")}</button><button class="btn-sm btn-danger" data-act="delTx" data-id="${x.id}">🗑</button></div>` : ""}</div>`;
+}
+function chequeLine(x) {
+  if (x.payMethod !== "check" || !x.check) return "";
+  const pay = x.paymentId && S.payments.get(x.paymentId);
+  return `<div class="t2"><span class="badge" style="background:#e3edf9">🧾 ${t("check")}${x.check.checkNo ? " #" + esc(x.check.checkNo) : ""}</span> ${x.check.party ? esc(x.check.party) + " · " : ""}${t("dueDate")}: <b>${fmtD(pay ? pay.dueDate : x.check.dueDate)}</b> ${pay ? payStatusBadge(pay) : ""}</div>`;
 }
 function payStatusBadge(p) {
   if (p.paid) return `<span class="badge green">${t("paid")}${p.paidDate ? " " + fmtD(p.paidDate) : ""}</span>`;
@@ -180,7 +185,7 @@ function payItem(p, compact = false) {
   const inst = p.installmentTotal > 1 ? ` · ${t("installment")} ${p.installmentNo}/${p.installmentTotal}` : "";
   return `<div class="item"><span class="dot" style="background:${TYPE_COLORS[p.type]}"></span>
     <div class="main"><div class="t1">${esc(p.title)}</div>
-    <div class="t2">${t(p.type)}${p.party ? " · " + esc(p.party) : ""}${p.checkNo ? " · #" + esc(p.checkNo) : ""}${inst}</div>
+    <div class="t2">${t(p.type)}${p.party ? " · " + esc(p.party) : ""}${p.checkNo ? " · #" + esc(p.checkNo) : ""}${inst}${p.projectId && S.projects.get(p.projectId) ? ` · <a href="#/project/${p.projectId}">🏗️ ${esc(S.projects.get(p.projectId).name)}</a>` : ""}</div>
     <div class="t2">${t("dueDate")}: <b>${fmtD(p.dueDate)}</b> ${payStatusBadge(p)} ${p.delayed ? `<span class="badge amber">${t("delayed")} (${t("originalDue")}: ${fmtD(p.originalDue)})</span>` : ""}</div>
     ${!compact && p.notes ? `<div class="t2">${esc(p.notes)}</div>` : ""}</div>
     <div class="amt">${money(p.amount)}</div><div class="acts row">
@@ -212,7 +217,7 @@ function viewDashboard() {
 
   const pays = payList();
   const td = today();
-  const paidInPeriod = pays.filter((p) => p.paid && inPeriod(p.paidDate));
+  const paidInPeriod = pays.filter((p) => p.paid && !p.txId && inPeriod(p.paidDate));
   const paidSum = sum(paidInPeriod);
   const totalExp = projExp + paidSum;
   const unpaid = pays.filter((p) => !p.paid);
@@ -224,7 +229,7 @@ function viewDashboard() {
   const allTx = txList();
   const mdata = months.map((m) => ({
     m, i: sum(allTx.filter((x) => x.kind === "income" && x.date?.startsWith(m))),
-    e: sum(allTx.filter((x) => x.kind === "expense" && x.date?.startsWith(m))) + sum(pays.filter((p) => p.paid && p.paidDate?.startsWith(m))),
+    e: sum(allTx.filter((x) => x.kind === "expense" && x.date?.startsWith(m))) + sum(pays.filter((p) => p.paid && !p.txId && p.paidDate?.startsWith(m))),
   }));
   const max = Math.max(1, ...mdata.map((d) => Math.max(d.i, d.e)));
 
@@ -288,7 +293,8 @@ function paymentForm(p) {
       <div id="checkNoBox"><label>${t("checkNo")}</label><input name="checkNo" value="${esc(p.checkNo || "")}"></div></div>
       <div class="row2"><div><label>${t("amount")} (₺) *</label><input name="amount" inputmode="decimal" value="${p.amount ?? ""}" required></div>
       <div><label>${isNew ? t("firstDueDate") : t("dueDate")} *</label><input type="date" name="dueDate" value="${p.dueDate}" required></div></div>
-      ${isNew ? `<label>${t("installments")}</label><input type="number" name="count" min="1" max="360" value="1">` : ""}
+      ${isNew ? `<div id="instBox"><label>${t("installments")}</label><input type="number" name="count" min="1" max="360" value="1"></div>` : ""}
+      ${p.txId ? `<div class="muted" style="font-size:13px;margin-top:8px">🏗️ ${t("linkedToProject")}: <b>${esc(S.projects.get(p.projectId)?.name || "")}</b></div>` : ""}
       <label class="check"><input type="checkbox" name="weekend" ${isNew ? "checked" : ""}> ${t("weekendMonday")}</label>
       ${!isNew ? `<div class="row2"><label class="check"><input type="checkbox" name="paid" ${p.paid ? "checked" : ""}> ${t("paid")}</label><div><label>${t("paidOn")}</label><input type="date" name="paidDate" value="${p.paidDate || ""}"></div></div>` : ""}
       <label>${t("notes")}</label><textarea name="notes" rows="2">${esc(p.notes || "")}</textarea>
@@ -296,7 +302,8 @@ function paymentForm(p) {
       <div class="form-actions"><button type="button" data-act="closeModal">${t("cancel")}</button><button class="btn-primary">${t("save")}</button></div>
     </form>`);
   const f = $("#f");
-  const toggle = () => $("#checkNoBox").style.visibility = f.type.value === "check" ? "visible" : "hidden";
+  if (p.txId) f.type.disabled = true;
+  const toggle = () => { const chk = f.type.value === "check"; $("#checkNoBox").style.visibility = chk ? "visible" : "hidden"; if ($("#instBox")) $("#instBox").style.display = chk ? "none" : "block"; };
   f.type.onchange = toggle; toggle();
   f.onsubmit = async (e) => {
     e.preventDefault();
@@ -305,7 +312,7 @@ function paymentForm(p) {
     const base = { type: f.type.value, title: f.title.value.trim(), party: f.party.value.trim(), checkNo: f.type.value === "check" ? f.checkNo.value.trim() : "", amount, notes: f.notes.value.trim() };
     try {
       if (isNew) {
-        const count = Math.max(1, Math.min(360, parseInt(f.count.value) || 1));
+        const count = base.type === "check" ? 1 : Math.max(1, Math.min(360, parseInt(f.count.value) || 1));
         const groupId = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
         const batch = writeBatch(db);
         for (let i = 0; i < count; i++) {
@@ -316,7 +323,11 @@ function paymentForm(p) {
       } else {
         let due = f.dueDate.value; if (f.weekend.checked) due = weekendToMonday(due);
         const paid = f.paid.checked;
-        await updateDoc(D("payments", p.id), { ...base, dueDate: due, paid, paidDate: paid ? (f.paidDate.value || today()) : null });
+        const b = writeBatch(db);
+        if (p.txId) base.type = "check";
+        b.update(D("payments", p.id), { ...base, dueDate: due, paid, paidDate: paid ? (f.paidDate.value || today()) : null });
+        if (p.txId && S.txs.has(p.txId)) b.update(D("transactions", p.txId), { amount, check: { party: base.party, checkNo: base.checkNo, dueDate: due } });
+        await b.commit();
       }
       closeModal(); toast(t("saved"));
     } catch (er) { $("#ferr").textContent = er.message; }
@@ -335,7 +346,12 @@ function delayForm(p) {
     e.preventDefault();
     let d = f.d.value; if (!d) return; if (f.weekend.checked) d = weekendToMonday(d);
     const hist = [...(p.delayHistory || []), { from: p.dueDate, to: d, on: today(), reason: f.r.value.trim() }];
-    try { await updateDoc(D("payments", p.id), { dueDate: d, delayed: true, originalDue: p.originalDue || p.dueDate, delayHistory: hist }); closeModal(); toast(t("saved")); }
+    try {
+      const b = writeBatch(db);
+      b.update(D("payments", p.id), { dueDate: d, delayed: true, originalDue: p.originalDue || p.dueDate, delayHistory: hist });
+      if (p.txId && S.txs.has(p.txId)) b.update(D("transactions", p.txId), { "check.dueDate": d });
+      await b.commit(); closeModal(); toast(t("saved"));
+    }
     catch (er) { $("#ferr").textContent = er.message; }
   };
 }
@@ -413,28 +429,60 @@ function projectForm(p) {
   };
 }
 function txForm(pid, x, kind) {
-  const isNew = !x; x = x || { kind: kind || "expense", date: today() };
+  const isNew = !x; x = x || { kind: kind || "expense", date: today(), payMethod: "cash" };
   const p = S.projects.get(pid);
+  const chk = x.check || {};
+  const linkedPay = x.paymentId && S.payments.get(x.paymentId);
   openModal(`${esc(p?.name || "")} — ${isNew ? t(x.kind === "income" ? "newIncome" : "newExpense") : t("edit")}`, `<form id="f">
     <label>${t("kind")}</label><select name="kind"><option value="income" ${x.kind === "income" ? "selected" : ""}>${t("income")}</option><option value="expense" ${x.kind === "expense" ? "selected" : ""}>${t("expense")}</option></select>
     <label>${t("category")}</label><input name="category" list="cats" value="${esc(x.category || "")}"><datalist id="cats"></datalist>
     <label>${t("description")}</label><input name="description" value="${esc(x.description || "")}">
     <div class="row2"><div><label>${t("amount")} (₺) *</label><input name="amount" inputmode="decimal" value="${x.amount ?? ""}" required></div>
     <div><label>${t("date")} *</label><input type="date" name="date" value="${x.date}" required></div></div>
+    <div id="methodBox"><label>${t("payMethod")}</label><select name="method"><option value="cash" ${x.payMethod !== "check" ? "selected" : ""}>${t("cashTransfer")}</option><option value="check" ${x.payMethod === "check" ? "selected" : ""}>🧾 ${t("check")}</option></select>
+      <div id="chkBox" class="card" style="margin-top:8px;background:#f6f8fb">
+        <div class="row2"><div><label>${t("party")}</label><input name="party" value="${esc(chk.party || "")}"></div><div><label>${t("checkNo")}</label><input name="checkNo" value="${esc(chk.checkNo || "")}"></div></div>
+        <label>${t("dueDate")} *</label><input type="date" name="checkDue" value="${linkedPay ? linkedPay.dueDate : (chk.dueDate || addMonths(today(), 1))}">
+        <label class="check"><input type="checkbox" name="weekend" checked> ${t("weekendMonday")}</label>
+        <div class="muted" style="font-size:12px">${t("chequeInfo")}</div>
+      </div></div>
     <label>${t("notes")}</label><textarea name="notes" rows="2">${esc(x.notes || "")}</textarea>
     <div class="err" id="ferr"></div>
     <div class="form-actions"><button type="button" data-act="closeModal">${t("cancel")}</button><button class="btn-primary">${t("save")}</button></div></form>`);
   const f = $("#f");
   const fill = () => { $("#cats").innerHTML = CATEGORIES[f.kind.value][LANG].map((c) => `<option value="${esc(c)}">`).join(""); };
-  f.kind.onchange = fill; fill();
+  const toggle = () => { $("#methodBox").style.display = f.kind.value === "expense" ? "block" : "none"; $("#chkBox").style.display = f.method.value === "check" ? "block" : "none"; };
+  f.kind.onchange = () => { fill(); toggle(); }; f.method.onchange = toggle; fill(); toggle();
   f.onsubmit = async (e) => {
     e.preventDefault();
     const amount = parseAmount(f.amount.value);
     if (!amount || !f.date.value) { $("#ferr").textContent = t("required"); return; }
     const data = { kind: f.kind.value, category: f.category.value.trim(), description: f.description.value.trim(), amount, date: f.date.value, notes: f.notes.value.trim() };
+    const isCheck = data.kind === "expense" && f.method.value === "check";
+    if (isCheck && !f.checkDue.value) { $("#ferr").textContent = t("required"); return; }
     try {
-      if (isNew) await addDoc(C("transactions"), { ...data, projectId: pid, createdAt: serverTimestamp(), createdBy: S.user.uid, createdByName: S.profile.name || S.user.email });
-      else await updateDoc(D("transactions", x.id), data);
+      const b = writeBatch(db);
+      const txRef = isNew ? doc(C("transactions")) : D("transactions", x.id);
+      data.payMethod = isCheck ? "check" : "cash";
+      if (isCheck) {
+        let due = f.checkDue.value; if (f.weekend.checked) due = weekendToMonday(due);
+        const party = f.party.value.trim(), checkNo = f.checkNo.value.trim();
+        data.check = { party, checkNo, dueDate: due };
+        const title = [data.category, data.description].filter(Boolean).join(" — ") || t("check");
+        const payFields = { type: "check", title, party, checkNo, amount, dueDate: due, projectId: pid, txId: txRef.id };
+        if (x.paymentId) { b.set(D("payments", x.paymentId), payFields, { merge: true }); data.paymentId = x.paymentId; }
+        else {
+          const payRef = doc(C("payments"));
+          b.set(payRef, { ...payFields, notes: "", originalDue: due, installmentNo: 1, installmentTotal: 1, groupId: payRef.id, paid: false, paidDate: null, delayed: false, createdAt: serverTimestamp(), createdBy: S.user.uid });
+          data.paymentId = payRef.id;
+        }
+      } else {
+        if (x.paymentId) b.delete(D("payments", x.paymentId));
+        data.check = null; data.paymentId = null;
+      }
+      if (isNew) b.set(txRef, { ...data, projectId: pid, createdAt: serverTimestamp(), createdBy: S.user.uid, createdByName: S.profile.name || S.user.email });
+      else b.update(txRef, data);
+      await b.commit();
       closeModal(); toast(t("saved"));
     } catch (er) { $("#ferr").textContent = er.message; }
   };
@@ -538,6 +586,10 @@ const actions = {
   unpay: async (el) => { await updateDoc(D("payments", el.dataset.id), { paid: false, paidDate: null }); },
   delPay: async (el) => {
     const p = S.payments.get(el.dataset.id);
+    if (p.txId) {
+      if (!(await confirmDel(t("deleteChequeTx")))) return;
+      const b = writeBatch(db); b.delete(D("payments", p.id)); if (S.txs.has(p.txId)) b.delete(D("transactions", p.txId)); await b.commit(); toast(t("deleted")); return;
+    }
     const group = payList().filter((x) => x.groupId && x.groupId === p.groupId);
     let choice;
     if (group.length > 1) choice = await ask(t("deleteGroup"), [{ label: t("cancel"), value: false }, { label: t("onlyThis"), value: "one", cls: "btn-danger" }, { label: `${t("allInstallments")} (${group.length})`, value: "all", cls: "btn-danger" }]);
@@ -554,13 +606,19 @@ const actions = {
     const pid = el.dataset.id;
     const snap = await getDocs(query(C("transactions"), where("projectId", "==", pid)));
     const ids = snap.docs.map((d) => d.id);
+    const payIds = snap.docs.map((d) => d.data().paymentId).filter(Boolean);
     for (let i = 0; i < ids.length; i += 400) { const b = writeBatch(db); ids.slice(i, i + 400).forEach((id) => b.delete(D("transactions", id))); await b.commit(); }
+    for (let i = 0; i < payIds.length; i += 400) { const b = writeBatch(db); payIds.slice(i, i + 400).forEach((id) => b.delete(D("payments", id))); await b.commit(); }
     await deleteDoc(D("projects", pid));
     location.hash = "#/projects"; toast(t("deleted"));
   },
   newTx: (el) => txForm(el.dataset.id, null, el.dataset.kind),
   editTx: (el) => { const x = S.txs.get(el.dataset.id); txForm(x.projectId, x); },
-  delTx: async (el) => { if (await confirmDel()) { await deleteDoc(D("transactions", el.dataset.id)); toast(t("deleted")); } },
+  delTx: async (el) => {
+    const x = S.txs.get(el.dataset.id);
+    if (!(await confirmDel(x?.paymentId ? t("deleteTxCheque") : undefined))) return;
+    const b = writeBatch(db); b.delete(D("transactions", el.dataset.id)); if (x?.paymentId) b.delete(D("payments", x.paymentId)); await b.commit(); toast(t("deleted"));
+  },
   newUser: () => userForm(),
   editUser: (el) => userForm(S.users.get(el.dataset.id)),
   resetPw: async (el) => { try { await sendPasswordResetEmail(auth, el.dataset.email); toast(t("resetSent")); } catch (e) { toast(e.message); } },
